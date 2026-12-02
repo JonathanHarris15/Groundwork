@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AgentSession } from "../src/agent/loop";
-import { ASIDE_PROMPT, ASIDE_TOOL_NAMES, HINT_PROMPT, DemoAsideProvider, asideOpening, hintNotes, hintOpening, marginNotes, type AsideThread } from "../src/aside";
+import { ASIDE_PROMPT, ASIDE_TOOL_NAMES, HINT_PROMPT, DemoAsideProvider, asideOpening, hintNotes, hintOpening, marginNotes, sideReplyText, type AsideThread } from "../src/aside";
 import { FREE_RESPONSE_GRADING } from "../src/grading";
 import { MemoryVaultIO } from "../src/io";
 import { buildSystemPrompt } from "../src/prompt";
@@ -212,5 +212,45 @@ describe("margin side session", () => {
 			if (e.type === "text_delta") out += e.text;
 		});
 		expect(out).toContain("why?");
+	});
+});
+
+describe("sideReplyText", () => {
+	// The hint model has no quiz tool, so it sometimes types a quiz card out as text, key and all.
+	const leaked = [
+		"Recall that the squared Frobenius norm of a matrix is the sum of the squares of its singular values.",
+		"",
+		"Try calculating the sum of the squares for both. What values do you get?> [!question] What values do you get?",
+		">",
+		"> Calculate the squared Frobenius norm of the original matrix.",
+		">",
+		"> **referenceAnswer:** $\|A\|_F^2 = 35$ and $\|A - A_{(1)}\|_F^2 = 10$",
+		">",
+		"> **solution:**",
+		"> 1. The squared Frobenius norm is $5^2+3^2+1^2=35$",
+	].join("\n");
+
+	it("cuts a typed-out quiz card and its answer key from a side reply", () => {
+		const text = sideReplyText(leaked);
+		expect(text).not.toMatch(/referenceAnswer|solution|35|\[!question\]/);
+		expect(text.endsWith("What values do you get?")).toBe(true);
+	});
+
+	it("cuts a bare answer-key line even without a callout", () => {
+		expect(sideReplyText("Think about which terms survive.\n\nreferenceAnswer: 10")).toBe("Think about which terms survive.");
+		expect(sideReplyText("One step.\n\n**Reference answer:** 10")).toBe("One step.");
+	});
+
+	it("holds back a callout marker that is still streaming in", () => {
+		expect(sideReplyText("What values do you get?> [!quest")).toBe("What values do you get?");
+	});
+
+	it("leaves an ordinary reply alone", () => {
+		const ok = "> [!tip] Look at $\sigma_2$ and $\sigma_3$.\n\nWhich ones does the rank-1 version drop?";
+		expect(sideReplyText(ok)).toBe(ok);
+	});
+
+	it("tells both side models they cannot write a quiz card", () => {
+		for (const prompt of [HINT_PROMPT, ASIDE_PROMPT]) expect(prompt).toMatch(/no quiz tool/i);
 	});
 });

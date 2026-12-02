@@ -1,5 +1,5 @@
-import { finishRenderMath, renderMath, setIcon } from "obsidian";
-import type { AsideThread } from "@groundwork/core";
+import { finishRenderMath, loadMathJax, renderMath, setIcon } from "obsidian";
+import { sideReplyText, type AsideThread } from "@groundwork/core";
 import { mathQuote } from "./math-source";
 
 export type RenderInto = (el: HTMLElement, markdown: string) => Promise<void>;
@@ -113,7 +113,7 @@ export class AsideCard {
 		if (role === "user") el.setText(text);
 		else {
 			el.addClass("markdown-rendered");
-			await this.render(el, text);
+			await this.render(el, sideReplyText(text));
 		}
 		return el;
 	}
@@ -130,7 +130,7 @@ export class AsideCard {
 		const paint = async () => {
 			const v = ++version;
 			const next = createDiv();
-			await this.render(next, text);
+			await this.render(next, sideReplyText(text));
 			if (v !== version) return;
 			el.empty();
 			while (next.firstChild) el.appendChild(next.firstChild);
@@ -150,14 +150,15 @@ export class AsideCard {
 				timer = null;
 				el.removeClass("is-pending");
 				this.setBusy(false);
-				if (error && !text.trim()) {
+				const shown = sideReplyText(text);
+				if (!shown) {
 					el.empty();
 					el.addClass("is-error");
-					el.setText(error);
+					el.setText(error ?? (text.trim() ? "That reply came back as a quiz card. Ask again." : "No reply. Ask again."));
 					return "";
 				}
 				void paint();
-				return text.trim();
+				return shown;
 			},
 		};
 	}
@@ -169,14 +170,30 @@ export class AsideCard {
 	}
 }
 
-/** Plain text with its `$TeX$` spans typeset inline. */
-function renderQuote(el: HTMLElement, quote: string): void {
+/**
+ * Plain text with its `$TeX$` spans typeset inline.
+ * At startup MathJax may not be loaded yet and renderMath throws. Show the text, load MathJax, then typeset.
+ */
+export function renderQuote(el: HTMLElement, quote: string, retry = true): void {
 	const parts = quote.split(/(\$\$[^$]+\$\$|\$[^$\s][^$]*\$)/);
 	if (parts.length === 1) return el.setText(quote);
-	parts.forEach((part, i) => {
-		if (i % 2) el.appendChild(renderMath(part.replace(/^\$+|\$+$/g, "").trim(), false));
-		else if (part) el.appendText(part);
-	});
+	let typeset: Node[];
+	try {
+		typeset = parts.map((part, i) => (i % 2 ? renderMath(part.replace(/^\$+|\$+$/g, "").trim(), false) : el.ownerDocument.createTextNode(part)));
+	} catch {
+		el.setText(quote);
+		if (retry) {
+			void loadMathJax().then(
+				() => {
+					if (el.textContent === quote) renderQuote(el, quote, false);
+				},
+				() => undefined,
+			);
+		}
+		return;
+	}
+	el.setText("");
+	for (const node of typeset) el.appendChild(node);
 	void finishRenderMath();
 }
 
