@@ -1402,9 +1402,10 @@ export class ChatView extends ItemView implements ToolUI {
 			void this.renderEmpty();
 			return;
 		}
-		this.record.items.forEach((item, i) => this.renderItem(item, i));
-		for (const t of this.record.asides ?? []) this.mountAside(t);
-		for (const figure of this.record.figures ?? []) this.mountSavedFigure(figure);
+		// One element that fails to draw must not take the rest of the chat with it.
+		this.record.items.forEach((item, i) => drawSafely(`message ${i}`, () => this.renderItem(item, i)));
+		for (const t of this.record.asides ?? []) drawSafely(`margin thread ${t.id}`, () => this.mountAside(t));
+		for (const figure of this.record.figures ?? []) drawSafely(`figure ${figure.id}`, () => this.mountSavedFigure(figure));
 		if (open) this.mountRestoredQuiz(open);
 		this.scrollToBottom(true);
 	}
@@ -3665,6 +3666,14 @@ export class ChatView extends ItemView implements ToolUI {
 		if (!last) return null;
 		const ageHours = (Date.now() - Date.parse(last.updated)) / 3_600_000;
 		return ageHours < 12 ? last : null;
+	}
+}
+
+function drawSafely(what: string, draw: () => unknown): void {
+	try {
+		draw();
+	} catch (err) {
+		console.error(`Groundwork could not draw ${what}.`, err);
 	}
 }
 

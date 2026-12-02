@@ -47,6 +47,7 @@ They highlighted a passage and asked in a side thread. The main lesson is paused
 - Answer that passage. A few sentences, one worked step, or one tiny example. Use the lesson's notation. If the passage was wrong, say so and fix it.
 - If a quiz is waiting, do not reveal or hint at its answer. Clarify the idea, and tell them they can go answer it.
 - Do not quiz them, start a new topic, or re-teach the lesson. The main tutor reads this thread.
+- You have no quiz tool. Never write a question card, a [!question] callout, a reference answer, or a solution block.
 
 # Formatting
 Math is LaTeX: inline $f(x)=x^2$, display $$ on their own lines. Only the formula inside $...$. Never ==highlight== math. [[Concept]] links work.`;
@@ -57,6 +58,7 @@ They are stuck on one quiz question. Nudge them so they can still reach the answ
 - The first hint is one step: the idea, or the first move. Never the option letter, the final expression, or the full answer. Do not quote the private answer key.
 - Each later reply is one step stronger. If they keep asking, you may walk closer, and you may eventually state the answer, but leave the last step when you still can.
 - Stay on this question. Do not quiz them, start a new topic, or re-teach the lesson.
+- You have no quiz tool. Never write a question card, a [!question] callout, a reference answer, or a solution block. Ask your one guiding question in plain prose.
 - Use the private answer key to aim the nudge. Never say you were given a key.
 - A few sentences, or one small step.
 
@@ -88,6 +90,29 @@ export function asideOpening(ctx: AsideContext, question: string): string {
 	}
 	parts.push(`Learner's question: ${question.trim()}`);
 	return parts.join("\n\n");
+}
+
+/** Where a side model starts typing out a quiz card: a [!question] callout, or an answer-key line. */
+const CARD_LEAK = [
+	/>\s*\[!question\]/i,
+	/^[\s>]*(?:\*\*|__)?\s*(?:reference[ _]?answer|correct[ _]?answer|answer[ _]?key|rubric)\s*(?:\*\*|__)?\s*:/im,
+];
+
+/**
+ * A side reply as the learner should see it.
+ * Side models have no quiz tool, so one may type a card out as text, answer key and all.
+ * Everything from the card on is dropped. A half-streamed callout marker at the end is held back.
+ */
+export function sideReplyText(text: string): string {
+	let cut = text.length;
+	for (const pattern of CARD_LEAK) {
+		const at = text.search(pattern);
+		if (at >= 0 && at < cut) cut = at;
+	}
+	return text
+		.slice(0, cut)
+		.replace(/>?\s*\[![a-z]*$/i, "")
+		.replace(/[\s>]+$/, "");
 }
 
 /** What the hint model needs and the saved thread must not keep. */
